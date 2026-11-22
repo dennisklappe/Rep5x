@@ -3,6 +3,12 @@
 Status: brainstorm, nothing built or bench tested. Dated 2026-11-22.
 Facts are marked **(sourced)** when a page backs them, **(unverified)** when they come from memory or inference, and **(unknown)** when nothing was found. Bambu's wiki returned 402/403 to automated fetches, so several hardware facts are unread.
 
+## Update (Dennis: movements must be smooth and simultaneous)
+
+Smooth simultaneous motion requires one motion planner that owns all five axes. Signals, MQTT or fan-edge markers between two controllers always leave a timing error, so they cannot give it. Decision: **go straight to the board swap (phase 2) and drop the sidecar as a goal.** The sidecar sections below stay as the fallback and as a cheap way to test the table mechanics; the table is the same either way. One more option to investigate: keep the Bambu toolhead board and emulate the mainboard protocol on the new board. Nothing is known about that protocol, so treat it as a reverse-engineering side quest, not the plan.
+
+First steps for the swap: measure the A1 mini motors, heater, thermistor and connectors, pick Octopus plus TMC2209, build the table (B/C), add the trunnion kinematic to the Marlin fork, port the Cortex machine type.
+
 ## Recommendation
 
 Goal (confirmed by Dennis): a "Frankenstein" A1 mini that does **full continuous 5-axis**, reusing as many A1 parts as possible, not tied to the Rep5x design.
