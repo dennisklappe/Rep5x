@@ -73,6 +73,18 @@ Slicing: the Cortex fork needs a machine type for the A1 mini trunnion table. Fo
 
 Unknown and to check before committing to phase 2: A1 mini motor current and winding specs, hotend heater wattage and thermistor type, connector pinouts, number of Z motors, whether the heatbed connector can feed a slip ring, and whether the toolhead mass or heater power suits a generic board (all unread, Bambu wiki blocked).
 
+## Syncing a second player with the A1 (stock board)
+
+Idea: one source G-code, split by the post-processor into two files that play in parallel: the A1 file (X/Y/Z/E plus sync markers) and a sidecar file (B/C moves, each waiting for a marker). Three sync levels, from safe to ambitious:
+
+1. **MQTT, chunk level (indexed 3+2).** Marker is `M400 U1` or a layer change, seen as a pause or `layer_num` over LAN MQTT in Developer Mode. Latency is tens to hundreds of ms, unpredictable, but harmless because the print is paused anyway. This is the baseline.
+2. **In-band hardware marker (mid-print triggers, no MQTT).** The A1 file toggles an output the sidecar can read, for example `M106 P1 S255` / `S0` edges on the part fan wire, tapped through an optocoupler on the sidecar (unverified: whether the fan header is reachable on the A1 mini toolhead board and how the firmware queues `M106` relative to motion). Edges arrive in G-code order, so markers can sit every few mm inside a move and the sidecar runs its B/C segment between edges. The fan then needs to be replaced by an external one. Lead time between the marker and the physical move depends on the planner buffer, so it must be measured and compensated; it will vary.
+3. **Time-locked dual play.** Both files carry the same planned timeline (the post-processor models the A1 accelerations), started by one marker and re-aligned at every marker from level 2. Position-slaved rotary axes by sniffing the XYZ stepper signals would be tighter but is not realistic on the closed board.
+
+Accuracy limit of levels 2 and 3: a timing error dt on a rotary axis moving at w deg/s with the nozzle r mm from the axis gives a position error of about w x dt x r x pi/180 mm. Example: 10 deg/s, 50 ms, 50 mm gives about 0.44 mm. Fine for slow, coarse conical or non-planar layers, not for fine detail or fast rotation. Also the A1 file must already contain the XYZ path compensated for the table pose over time, which the slicer can do because the plan is known in advance.
+
+Verdict: the sync is possible for indexed printing (level 1) and probably for slow continuous moves (levels 2 and 3), but the accuracy ceiling is set by the closed firmware's timing. Exact full 5-axis needs the board swap (phase 2). Bench tests to add: marker latency over MQTT, fan-edge reachability and lead time versus planner buffer, repeatability over 100 markers.
+
 ## Concept for the table (phase 1 and 2)
 
 Mechanics (all on the Y carriage, replacing the stock bed mount):
