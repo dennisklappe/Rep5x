@@ -5,11 +5,20 @@ Facts are marked **(sourced)** when a page backs them, **(unverified)** when the
 
 ## Recommendation
 
-Keep the Bambu board. Add a tilt axis (B) and a continuous rotary axis (C) under the **bed**, driven by a small **sidecar controller** (ESP32 + two TMC2209 running FluidNC, plus a small bridge script on a Pi or any LAN machine). Print in **indexed mode (3+2)**: the printer prints a planar chunk, pauses, the sidecar rotates B/C, the print resumes. This is the same idea as the Fractal 5 Pro and the same G-code shape the Rep5x Fractal Cortex fork already emits (B/C only on standalone moves between chunks).
+Goal (confirmed by Dennis): a "Frankenstein" A1 mini that does **full continuous 5-axis**, reusing as many A1 parts as possible, not tied to the Rep5x design.
 
-Why not a tilt + yaw head: the A1 mini toolhead has the extruder, cutter, fans and the proprietary toolhead board on it, so it cannot be tilted or yawed as it is. A Rep5x-style head needs a new light head (Bowden hotend), which means replacing the whole electronics stack anyway. That is a different project (option C below), not a retrofit.
+Build it as an **A1 mini with a tilt + rotary table (B/C trunnion) under the bed, the stock toolhead parts kept as they are, and the mainboard swapped for an open one (BTT Octopus class, Marlin)**. Reasons:
+- The stock toolhead (hotend, extruder, fans, gantry, rails) stays mechanically untouched. A tilting or yawing head would force a new light head, a Bowden extruder and a long nozzle, which throws away exactly the parts we want to reuse.
+- Full 5-axis needs a controller that applies tool-centre-point live. The Bambu firmware is closed and cannot, and a sidecar over MQTT cannot keep rotary axes in sync during a move.
+- Bed-side kinematics for a trunnion table are simpler than the Rep5x head formulas and the Rep5x Marlin fork already has the preprocessing and inverse-kinematics plumbing to extend.
 
-What you give up: continuous simultaneous 5-axis moves (conical slicing, live tool-centre-point). The Bambu firmware has no tool-centre-point, and an MQTT link cannot keep rotary axes in sync with X/Y/Z during a move. If you want that, option C is the only route.
+Do it in two phases so the risky electronics step comes last and the mechanics are proven first:
+1. **Phase 1, stock board + sidecar, indexed 3+2.** Build the table, drive B/C from a small sidecar (ESP32 + TMC2209, FluidNC), pause between chunks over LAN MQTT. Fully reversible, Bambu features intact, proves the table, pivot calibration and Cortex port. Skipped entirely if the bench test in step 1 of the plan fails.
+2. **Phase 2, board swap, continuous 5-axis.** Replace the Bambu mainboard and toolhead board with an open board, wire the stock hotend, extruder motor and fans directly, add a trunnion kinematic to the Marlin fork. The table from phase 1 is reused unchanged.
+
+Phase 2 is the real target. Phase 1 is optional, but is the cheap way to find out whether the table works before opening the printer.
+
+What is lost in phase 2: the toolhead board protocol, AMS lite, camera, cutter, the Bambu nozzle load-cell leveling (replace with a probe or manual mesh), Bambu cloud and slicer integration. Stock frame, rails, belts, XY and Z motors, lead screws, heatbed, magnetic plate, power supply, hotend, extruder gears and fans are kept.
 
 ## What the A1 mini is (research)
 
@@ -46,9 +55,23 @@ What you give up: continuous simultaneous 5-axis moves (conical slicing, live to
 | Main risk | Firmware tolerance of extra mass, heated bed on a rotor, MQTT pause/resume reliability | Head too big, cables, still no live sync | Lose everything Bambu; days of rewiring; closed toolhead protocol is useless |
 | Effort | Weeks, mostly mechanical | Weeks, high risk, low payoff | Months |
 
+Note: the target is option A mechanics (table, stock head) combined with option C electronics, with the sidecar as an optional first step. Table columns A and C describe the pure versions.
+
 Rejected variants: tilt + rotary bed with a stripped heater-less bed (the firmware likely errors without a bed thermistor, **unverified**); adding drivers "on the current board" (no documented expansion header, closed firmware, so the extra axes cannot be commanded from it).
 
-## Concept for option A
+## Phase 2: Frankenstein board swap (target)
+
+Reused from the A1 mini: frame, linear rails, belts, X/Y motors, Z motor(s) and lead screws, heatbed and plate, power supply, hotend heater, thermistor, nozzle, extruder motor and gears, part fan, hotend fan.
+
+New: open mainboard (BTT Octopus V1.1 or Pro, 8 driver slots, already supported by the Rep5x firmware builder: X, Y, Z (and Z2), E, B, C), TMC2209 drivers, wiring or small adapter boards from the A1 connectors to the board, optional Pi or BTT screen. Bambu mainboard, toolhead board, cutter and AMS parts retire.
+
+Firmware: Marlin from the Rep5x fork. Add a trunnion (table) kinematic next to `PENTA_AXIS_HH`: nozzle position in the part frame goes through the B tilt and C rotation about the pivot, with `G43.4` style on/off, `M668` style move preprocessing and the same segmenting. Klipper is a worse base here (the 6-axis pull request was never merged), though it is simpler to configure. Sensorless homing is available on TMC2209 for X/Y as on the stock printer; B/C use a switch and a Hall or optical sensor.
+
+Slicing: the Cortex fork needs a machine type for the A1 mini trunnion table. For continuous moves it can emit B/C inside print moves instead of only between chunks; the viewer (`tools/gcode-viewer`) and IK (`tools/shared/inverse-kinematics.js`) get a table model.
+
+Unknown and to check before committing to phase 2: A1 mini motor current and winding specs, hotend heater wattage and thermistor type, connector pinouts, number of Z motors, whether the heatbed connector can feed a slip ring, and whether the toolhead mass or heater power suits a generic board (all unread, Bambu wiki blocked).
+
+## Concept for the table (phase 1 and 2)
 
 Mechanics (all on the Y carriage, replacing the stock bed mount):
 - **B (tilt)**: trunnion cradle with the axis along X. NEMA17 plus a 5:1 planetary gearbox, or a worm drive if backlash matters more than speed. Range 0 to about 70 degrees is enough because C is continuous. Put the pivot above the carriage by at least plate radius x sin(max tilt) plus margin, so the low edge never hits the carriage.
@@ -57,7 +80,7 @@ Mechanics (all on the Y carriage, replacing the stock bed mount):
 - **Homing**: B microswitch and C optical or Hall sensor, as on Rep5x.
 - Clearance and collision: the stock toolhead is wide (cutter, fan duct). Measure it, then clamp B so the plate edge cannot reach it. The Rep5x viewer collision method (`tools/gcode-viewer`, `docs/collision-detection.md`) can be extended with an A1 mini head and a tilt table model.
 
-Control:
+Control in phase 1:
 - **Sidecar**: ESP32 board with at least two TMC2209 drivers (MKS TinyBee or similar) running FluidNC (grbl style, extra axes in degrees, G-code over USB or Wi-Fi). Own 24 V supply for the two small motors, do not tap the Bambu supply.
 - **Bridge**: a script (Pi Zero 2 W, or the server during development) that connects to the printer's LAN MQTT in Developer Mode, waits for the pause, sends `G0 B.. C..` to FluidNC, waits for `ok` and idle, then sends resume over MQTT. A community Python library for Bambu MQTT may save time (**unverified**).
 - **Trigger**: the print file contains `M400 U1` at each chunk boundary (a Bambu "pause for user" code, **unverified on the A1 mini**). Fallbacks to bench test: `M400` plus a layer-change comment and `layer_num`, or a pause code. No custom axis letters are sent to the printer.
@@ -100,8 +123,8 @@ Printed parts: cradle, trunnion bearing blocks, rotor, driven pulley, slip ring 
 1. **Bench test (no purchase, about a day)**: enable Developer Mode, send `G1 A10`, `G1 B10` and `M400 U1` through `gcode_line`, run a file with `M400 U1` and measure the MQTT pause event and resume latency, test soft limits and `M204`/`M201`, photograph the mainboard for part numbers, measure toolhead and Y carriage geometry. Go / no-go on option A is decided here.
 2. **Prototype the rotary table only (C)** with the sidecar and bridge, print a flat part rotated between chunks to prove the sync.
 3. **Add B**, calibrate the pivot, port the Cortex machine type, add the A1 mini head to the viewer.
-4. **Optional later**: option C (full Marlin swap, continuous 5-axis) if indexed printing proves the value and the Bambu features are not worth keeping.
+4. **Phase 2**: board swap and trunnion kinematic in Marlin for continuous 5-axis. The table, slicer machine type and viewer model from steps 2 and 3 carry over.
 
 ## Decision needed
 
-Keep the Bambu electronics and accept indexed 5-axis (option A), or replace the board for continuous 5-axis like Rep5x (option C).
+Go straight to the board swap (phase 2) and skip the sidecar, or build the table on the stock board first (phase 1) and swap later. Recommended: table first on the stock board, because it is reversible and finds the mechanical problems before the printer is opened up.
