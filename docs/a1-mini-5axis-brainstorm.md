@@ -91,6 +91,19 @@ Accuracy limit of levels 2 and 3: a timing error dt on a rotary axis moving at w
 
 Verdict: the sync is possible for indexed printing (level 1) and probably for slow continuous moves (levels 2 and 3), but the accuracy ceiling is set by the closed firmware's timing. Exact full 5-axis needs the board swap (phase 2). Bench tests to add: marker latency over MQTT, fan-edge reachability and lead time versus planner buffer, repeatability over 100 markers.
 
+## How to build the tilting bed
+
+The A1 mini bed rides on the Y carriage (stock mount details unread, to confirm when the bed is off). The tilting bed is a trunnion table that bolts to that carriage in place of the stock bed mount.
+
+- **Frame**: two uprights fixed to the Y carriage, a tilt axis (B) along X between them on two bearings. A U-shaped cradle hangs on that axis and carries the rotary stage (C). Aluminium plate or extrusion for the uprights, printed PETG/ABS parts for the rest.
+- **Tilt drive**: either NEMA17 plus 5:1 planetary directly on the axis, or a printed sector gear (a 90 degree arc) with a GT2 belt and a 3:1 or higher reduction, which is stiffer and gives more resolution. A worm drive is self locking but slow and has backlash. Balance the cradle so its centre of mass sits on the tilt axis; then the motor needs little holding torque and no brake.
+- **Rotary stage**: thin section bearing, belt driven rotor, stock heatbed and magnetic plate on top, slip ring through the centre (Rep5x C drive is the reference).
+- **Pivot height**: ideally the tilt axis lies close to the plate surface so the part barely moves when tilting, which keeps the kinematics simple. The plate underside then swings down by about R x sin(tilt): for a 110 mm plate at 70 degrees that is about 52 mm, so the uprights must lift the axis that high above the carriage. Cost: roughly 60 to 70 mm of usable height and a printable plate of about 100 to 120 mm diameter.
+- **Mass**: keep the whole table well under about 1 kg (stock bed mass unknown). Run low Y acceleration in 5-axis mode.
+- **Collision**: tilt only to the angle where the plate edge and part clear the stock toolhead; clamp B in firmware and in the viewer.
+- **Calibration**: measure the pivot position in machine coordinates with a calibration print, as Rep5x does for LC/LB.
+- **Open item**: the first CAD pass needs the stock carriage hole pattern, bed mass and Y rail clearances, measured with the bed removed.
+
 ## Concept for the table (phase 1 and 2)
 
 Mechanics (all on the Y carriage, replacing the stock bed mount):
