@@ -1,0 +1,107 @@
+# Bambu Lab A1 mini to 5 axis: brainstorm
+
+Status: brainstorm, nothing built or bench tested. Dated 2026-11-22.
+Facts are marked **(sourced)** when a page backs them, **(unverified)** when they come from memory or inference, and **(unknown)** when nothing was found. Bambu's wiki returned 402/403 to automated fetches, so several hardware facts are unread.
+
+## Recommendation
+
+Keep the Bambu board. Add a tilt axis (B) and a continuous rotary axis (C) under the **bed**, driven by a small **sidecar controller** (ESP32 + two TMC2209 running FluidNC, plus a small bridge script on a Pi or any LAN machine). Print in **indexed mode (3+2)**: the printer prints a planar chunk, pauses, the sidecar rotates B/C, the print resumes. This is the same idea as the Fractal 5 Pro and the same G-code shape the Rep5x Fractal Cortex fork already emits (B/C only on standalone moves between chunks).
+
+Why not a tilt + yaw head: the A1 mini toolhead has the extruder, cutter, fans and the proprietary toolhead board on it, so it cannot be tilted or yawed as it is. A Rep5x-style head needs a new light head (Bowden hotend), which means replacing the whole electronics stack anyway. That is a different project (option C below), not a retrofit.
+
+What you give up: continuous simultaneous 5-axis moves (conical slicing, live tool-centre-point). The Bambu firmware has no tool-centre-point, and an MQTT link cannot keep rotary axes in sync with X/Y/Z during a move. If you want that, option C is the only route.
+
+## What the A1 mini is (research)
+
+| Topic | Finding |
+|---|---|
+| Volume, speed | 180x180x180 mm, 10,000 mm/s2 toolhead accel, 500 mm/s (sourced, Bambu spec snippet) |
+| Kinematics | Bed slinger, Y moves the bed, linear rails (sourced, iFixit) |
+| Toolhead link | One USB-C style cable carries power and serial between mainboard and toolhead board (sourced, Bambu wiki glossary). Toolhead boards are model specific (sourced, Rev1 listing) |
+| Toolhead board | Hotend heater, extruder, fan, filament sensor; the extruder driver likely sits there (sourced, Bambu wiki, inferred) |
+| Mainboard | MCU, driver ICs, spare pins, motor current, PSU headroom: **(unknown)**. A replacement mainboard must be activated by Bambu support (sourced) |
+| Firmware | Closed. No Klipper or Marlin port found. No 5-axis effort found for the A1 or A1 mini |
+| Third-party control | Authorization control limits commands in cloud mode and normal LAN mode. Developer Mode (LAN only, firmware 01.05.00.00 or later) turns authorization off and unlocks LAN MQTT (sourced, Bambu wiki, SimplyPrint). Bambu calls it unsupported |
+| MQTT | `gcode_line` accepts raw lines and `G28` was reported working in Developer Mode. `gcode_file` was reported not working (sourced, forum). Status includes `layer_num` (sourced); the meaning of `mc_print_line_number` is **(unverified)** |
+| Unknown axis letters | Whether the firmware ignores, rejects or halts on `A/B/C` words: **(unknown)**, needs a bench test |
+
+## What exists already
+
+- **Rep5x** (our project): tilt B + continuous yaw C of the whole head, Marlin fork with `G43.4` live kinematics, Octopus + 6 TMC2208, 2 NEMA17 on ~3:1 GT2 belts, MST-005-12A slip ring, remote Bowden extruder. Ender 5 Pro and Ender 3 V3 SE builds. See `build-guide/` and `tools/`.
+- **Fractal 5 Pro + Cortex slicer**: purpose built CoreXY, bed on a slip ring (A, continuous) inside a gimbal (B, up to 90 degrees), Klipper. Prints planar slicing planes, pauses to rotate, resumes. Cortex is the slicer our fork derives from.
+- **Open5x**: Prusa i3 with tilt + rotary bed, printed parts, Duet. Tilt reported small (about 5 degrees in one 2025 paper, snippet cut off: check).
+- **RW2 robot wrist** (Janis Andersons, 2023): the ancestor of the Rep5x head. Known issues: lost build height, B motor overheating on long prints.
+- **Klipper**: a 6-axis pull request (#5791) was never merged, no mature tilt-rotate kinematics with tool-centre-point. Not a base for live 5-axis.
+- No A1 / A1 mini 5-axis conversion found. Bambu forum threads are speculation. They do note the A1 head has good nozzle clearance once the part fan is removed (**unverified**).
+
+## Options compared
+
+| | A. Sidecar + tilt/rotary bed (recommended) | B. Sidecar + tilt/yaw head | C. Board swap (Octopus + Marlin) + Rep5x head |
+|---|---|---|---|
+| Keeps Bambu electronics, AMS lite, speed, leveling | Yes | Partly, head must be rebuilt | No |
+| Mechanical work | Tilt table + rotary table on the Y carriage | New light head, Bowden, slip ring in the head, cut the stock head apart | New head plus all wiring: 4 steppers, 2 Z motors, heater, thermistors, fans, endstops |
+| Axis motion | Indexed 3+2, pause between chunks | Indexed only (sidecar cannot sync) | Continuous 5-axis with `G43.4` |
+| Reuses Rep5x | Printed C drive, slip ring holder, homing approach, Cortex G-code shape, viewer and IK tools (with a new machine type) | Head design, but firmware does not apply | Almost everything, firmware builder needs a Bambu preset |
+| Build volume cost | About 60 to 70 mm of height, plate about 100 to 120 mm | Large (tilting head sweep, long nozzle) | Same as Rep5x: lost height |
+| Main risk | Firmware tolerance of extra mass, heated bed on a rotor, MQTT pause/resume reliability | Head too big, cables, still no live sync | Lose everything Bambu; days of rewiring; closed toolhead protocol is useless |
+| Effort | Weeks, mostly mechanical | Weeks, high risk, low payoff | Months |
+
+Rejected variants: tilt + rotary bed with a stripped heater-less bed (the firmware likely errors without a bed thermistor, **unverified**); adding drivers "on the current board" (no documented expansion header, closed firmware, so the extra axes cannot be commanded from it).
+
+## Concept for option A
+
+Mechanics (all on the Y carriage, replacing the stock bed mount):
+- **B (tilt)**: trunnion cradle with the axis along X. NEMA17 plus a 5:1 planetary gearbox, or a worm drive if backlash matters more than speed. Range 0 to about 70 degrees is enough because C is continuous. Put the pivot above the carriage by at least plate radius x sin(max tilt) plus margin, so the low edge never hits the carriage.
+- **C (rotary)**: stock heatbed and magnetic plate on a rotor. NEMA17 with a 3:1 GT2 belt to a printed driven pulley and a thin section bearing (the Rep5x C drive, `C-driven-pulley` and `slip-ring-holder` as a starting point), slip ring in the centre bore. Phase 1 can skip the slip ring and limit C to about plus or minus 270 degrees with a service loop in the heatbed cable.
+- **Heatbed**: keep it and its thermistor on the rotor so the firmware sees a normal bed. Slip ring wiring: heater needs several parallel 2 A wires per polarity (the heater current of the A1 mini bed is **unknown**, check before choosing wires), plus two for the thermistor.
+- **Homing**: B microswitch and C optical or Hall sensor, as on Rep5x.
+- Clearance and collision: the stock toolhead is wide (cutter, fan duct). Measure it, then clamp B so the plate edge cannot reach it. The Rep5x viewer collision method (`tools/gcode-viewer`, `docs/collision-detection.md`) can be extended with an A1 mini head and a tilt table model.
+
+Control:
+- **Sidecar**: ESP32 board with at least two TMC2209 drivers (MKS TinyBee or similar) running FluidNC (grbl style, extra axes in degrees, G-code over USB or Wi-Fi). Own 24 V supply for the two small motors, do not tap the Bambu supply.
+- **Bridge**: a script (Pi Zero 2 W, or the server during development) that connects to the printer's LAN MQTT in Developer Mode, waits for the pause, sends `G0 B.. C..` to FluidNC, waits for `ok` and idle, then sends resume over MQTT. A community Python library for Bambu MQTT may save time (**unverified**).
+- **Trigger**: the print file contains `M400 U1` at each chunk boundary (a Bambu "pause for user" code, **unverified on the A1 mini**). Fallbacks to bench test: `M400` plus a layer-change comment and `layer_num`, or a pause code. No custom axis letters are sent to the printer.
+
+Slicing:
+- Cortex bakes a per-chunk rotation into X/Y/Z today (the DCM rotation) and emits B/C at chunk boundaries. Bed-side kinematics are the same as the Fractal 5 Pro: the pivot is fixed under the part, so no live tool-centre-point is needed. For the A1 mini a new **machine type** is needed in Cortex: pivot position in Bambu coordinates, B/C sense and zero, bed size, Bambu start/end G-code, and a post step that swaps each `G0 B C` for `M400 U1` plus a marker the bridge reads. The hard coded values in `write_5_axis_gcode()` (bed centre 100, park position, 12 mm clearance, head-tilt collision check) move into that machine config.
+- The pivot offset is calibrated by printing a test part, as Rep5x does with `lc-lb-measure`.
+
+## BOM (rough, estimates, excludes the printer)
+
+| Item | Qty | EUR |
+|---|---|---|
+| ESP32 board with 2 or more drivers (MKS TinyBee or similar) | 1 | 35 |
+| TMC2209 drivers if not included | 2 | 10 |
+| NEMA17, standard, for C | 1 | 10 |
+| NEMA17 with 5:1 planetary gearbox, for B | 1 | 30 |
+| MST-005-12A slip ring (as on Rep5x) | 1 | 15 |
+| Thin section bearing (61804 class) and 608 bearings | 4 | 15 |
+| GT2 belt, 20T pulleys, 6 mm | set | 10 |
+| Microswitch and optical or Hall sensor | 2 | 8 |
+| 24 V 5 A supply, wire, connectors | 1 | 30 |
+| Raspberry Pi Zero 2 W (optional, server works first) | 1 | 20 |
+| M3/M4 hardware, aluminium extrusion or plate for the cradle | set | 25 |
+| Total | | about 200 |
+
+Printed parts: cradle, trunnion bearing blocks, rotor, driven pulley, slip ring holder, motor mounts, cable chain anchor. Print in PETG or ABS, not PLA, near the heatbed.
+
+## Risks
+
+- **Firmware tolerance (unknown)**: extra mass on Y, vibration compensation tuned for the stock bed, bed leveling and nozzle load-cell probing with a rotor present. Mitigation: bench test first, lower acceleration in the start G-code, run leveling with the rotor at C0 and B0.
+- **Developer Mode is unsupported** and disables the cloud. A firmware update could break it. Pin the firmware.
+- **MQTT pause/resume reliability and latency (unknown)**: this decides whether the sidecar approach works at all. Test before ordering parts.
+- **Soft limits**: tilted parts need coordinates the stock limits may reject, and part height drops. Check what the firmware does with out-of-range moves.
+- **Heated rotor wiring**: heater current, wire fatigue, slip ring rating. Start with limited rotation and a service loop.
+- **Accuracy**: backlash in B and the belt in C. Plan an encoder (AS5600) later only if needed.
+- **Authorization or support**: modding may void support for the mainboard.
+
+## Plan
+
+1. **Bench test (no purchase, about a day)**: enable Developer Mode, send `G1 A10`, `G1 B10` and `M400 U1` through `gcode_line`, run a file with `M400 U1` and measure the MQTT pause event and resume latency, test soft limits and `M204`/`M201`, photograph the mainboard for part numbers, measure toolhead and Y carriage geometry. Go / no-go on option A is decided here.
+2. **Prototype the rotary table only (C)** with the sidecar and bridge, print a flat part rotated between chunks to prove the sync.
+3. **Add B**, calibrate the pivot, port the Cortex machine type, add the A1 mini head to the viewer.
+4. **Optional later**: option C (full Marlin swap, continuous 5-axis) if indexed printing proves the value and the Bambu features are not worth keeping.
+
+## Decision needed
+
+Keep the Bambu electronics and accept indexed 5-axis (option A), or replace the board for continuous 5-axis like Rep5x (option C).
