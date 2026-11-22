@@ -57,6 +57,8 @@ What is lost in phase 2: the toolhead board protocol, AMS lite, camera, cutter, 
 
 Note: the target is option A mechanics (table, stock head) combined with option C electronics, with the sidecar as an optional first step. Table columns A and C describe the pure versions.
 
+Rejected: using a spare AMS lite cable or port on the stock mainboard as the signal line to the new bed. The port speaks only the AMS protocol in closed firmware, nothing found shows it can carry custom axis commands (unverified), and there is no way to make the firmware emit them. So on the stock board the only link to the table is the MQTT sidecar (indexed only); continuous 5-axis needs the board swap.
+
 Rejected variants: tilt + rotary bed with a stripped heater-less bed (the firmware likely errors without a bed thermistor, **unverified**); adding drivers "on the current board" (no documented expansion header, closed firmware, so the extra axes cannot be commanded from it).
 
 ## Phase 2: Frankenstein board swap (target)
